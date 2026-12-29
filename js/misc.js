@@ -52,6 +52,8 @@ function base64Standard(urlSafeBase64String) {
 //returns undefined if base64String is invalid
 function base64ToBytes(base64String) {
     let x = base64Standard(base64String)
+    const re = /^[a-zA-Z0-9\+\/=]*$/
+    if(re.exec(x) === null) return undefined //contains invalid characters
     try {
         const binString = atob(x)
         return Uint8Array.from(binString, (m) => m.codePointAt(0))

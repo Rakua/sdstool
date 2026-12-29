@@ -14,7 +14,7 @@ class SDSTSignRequest {
 
     /**
      * @param {string | Object} signData
-     * @param {{acceptedAlgorithms?: string[], acceptedDigestMethods?: string[], requirePublicKey?: boolean, contextId?: string, noCallback?: boolean}} [options]
+     * @param {{acceptedAlgorithms?: string[], requirePublicKey?: boolean, contextId?: string, noCallback?: boolean}} [options]
      * @param {string} [sdstUrl]
      * @param {string} [rootOrigin] use to pass on the real origin when forwarding a sign request
      */
@@ -194,14 +194,14 @@ function requestSdstUrl(baseUrl) {
  * The result `res` has type `{signed: boolean, data?: string, contextId: string}`.
  * 
  * @param {string | Object} signData 
- * @param {{callback?: string, acceptedAlgorithms?: string[], acceptedDigestMethods?: string[], requirePublicKey?: boolean, contextId?: string}} [options]
+ * @param {{callback?: string, acceptedAlgorithms?: string[], requirePublicKey?: boolean, contextId?: string}} [options]
  * @param {string} [sdstUrl]
  * @returns URL to open via `window.open()` to send the sign request to SDSTool 
  */
 function SDSTSignRequestViaFragmentId(signData, options, sdstUrl) {
     sdstUrl = sdstUrl ?? defaultSDSToolUrl
-    options = options ?? {}    
-    
+    options = options ?? {}
+
     if(typeof signData == "object") signData = JSON.stringify(signData)
 
     const sr = { ...options, signData: signData }

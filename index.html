@@ -244,13 +244,6 @@ a JSON key (multiple ones as array)" class="monospace noLineWrap" spellcheck="fa
                     </div>
 
                     <div>
-                        <label for="signDigestMethod"
-                            title="Only applies to key pairs with algorithms other than ed448 and ed25519">Digest
-                            method</label>
-                        <select id="signDigestMethod"></select>
-                    </div>
-
-                    <div>
                         <label for="signRngSeed">RNG seed material</label>
                         <textarea id="signRngSeed" placeholder="Enter random string here (optional)" class="monospace"
                             spellcheck="false"></textarea>
@@ -383,13 +376,6 @@ a JSON key (multiple ones as array)" class="monospace noLineWrap" spellcheck="fa
                             </div>
 
                             <div class="formCheckbox">
-                                <input type="checkbox" id="settingsChooseDigest">
-                                <label for="settingsChooseDigest"
-                                    title="Enables you to choose which hashing function to use for signing. If disabled, sha256 or an accepted digest method is used by default.">
-                                    Choose digest method for signing</label>
-                            </div>
-
-                            <div class="formCheckbox">
                                 <input type="checkbox" id="settingsVerifyKeyId">
                                 <label for="settingsVerifyKeyId"
                                     title="If a signature in a JSON SR contains both a public key and a KeyId then check that the KeyId matches the given public key. If disabled, the KeyId is ignored.">
@@ -404,6 +390,12 @@ a JSON key (multiple ones as array)" class="monospace noLineWrap" spellcheck="fa
                             </div>
 
                             <div class="formCheckbox">
+                                <input type="checkbox" id="settingsNormalizeSignedPlainText">
+                                <label for="settingsNormalizeSignedPlainText"
+                                    title="The signature part of signed plain text is normalized when it is verified. In particular, all lines after the public key (or KeyId) are removed. If the signed plain text contains multiple signatures only the last one is normalized.">Normalize signature part when verifying</label>
+                            </div>                            
+
+                            <div class="formCheckbox" style="display: none;">
                                 <input type="checkbox" id="settingsKeyIdPrefixPlainText">
                                 <label for="settingsKeyIdPrefixPlainText"
                                     title="When signing plain text with a KeyId, only use the first 12 characters of the KeyId as name in the signature.">Use
@@ -417,22 +409,11 @@ a JSON key (multiple ones as array)" class="monospace noLineWrap" spellcheck="fa
                                     database on every refresh</label>
                             </div>
 
-                            <div class="formCheckbox">
-                                <input type="checkbox" id="settingsUseShortEndingPhrase">
-                                <label for="settingsUseShortEndingPhrase">Use short ending phrase</label>
-                            </div>
-
-                            <!--<div class="formCheckbox">
+                            <div class="formCheckbox" style="display: none;">
                                 <input type="checkbox" id="settingsAppendNewlinePlainText">
                                 <label for="settingsAppendNewlinePlainText">Append newline to plain text before
                                     signing</label>
-                            </div>-->
-
-                            <!--<div class="formCheckbox">
-                                <input type="checkbox" id="settingsBreakAfterEndingPhrase">
-                                <label for="settingsBreakAfterEndingPhrase">Additional line break after ending
-                                    phrase</label>
-                            </div>-->
+                            </div>
 
                             <div class="formCheckbox">
                                 <input type="checkbox" id="settingsUseAutoPassword">
@@ -555,6 +536,7 @@ a JSON key (multiple ones as array)" class="monospace noLineWrap" spellcheck="fa
                         <li><span style="font-family:monospace">Alt+R</span> clear output messages in panes</li>
                         <li><span style="font-family:monospace">Alt+G</span> generate 1000 keys when the Generate tab is
                             open (you can use this to generate a key pair with a memorable KeyId)</li>
+                        <li><span style="font-family:monospace">Alt+Shift+L</span> in sign tab formats JSON as single line</li>
                     </ul>
                     <ul>
                         <li>You can confirm your password by pressing enter</li>

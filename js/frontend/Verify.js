@@ -1,14 +1,14 @@
 GUI.initVerify = function (sdsTool) {
     $("#verifyData")[0].addEventListener("change", (ev) => GUI.autoFormatJson("#verifyData"))
     $("#verifyDataWrap")[0].addEventListener("change", ev => $("#verifyData")[0].classList.toggle("noLineWrap"))
-    
-    $("#settingsShowAdvancedOptions")[0].addEventListener("change", ev => {        
+
+    $("#settingsShowAdvancedOptions")[0].addEventListener("change", ev => {
         if(Settings.getBoolSetting("settingsShowAdvancedOptions")) {
             $("#verifyAdvancedOptions").show()
         } else {
             $("#verifyAdvancedOptions").hide()
         }
-    })      
+    })
 
     $("#verifyButton")[0].addEventListener("click", (ev) => {
         const data = $("#verifyData")[0].value
@@ -25,10 +25,9 @@ GUI.verify = async function (sdsTool, data, showJsonResult) {
             let className = x.failedToVerify !== undefined ? "unverifiable" : (x.valid ? "valid" : "invalid")
             if(x.failedToVerify === undefined) {
                 if(x.illegalAlgorithm === true) status += ", illegal algorithm"
-                if(x.illegalDigestMethod === true) status += ", illegal digest method"
-                if(className == "valid" && (x.illegalAlgorithm === true || x.illegalDigestMethod === true)) className = "illegal"
+                if(className == "valid" && x.illegalAlgorithm === true) className = "illegal"
             }
-            
+
             return {
                 "name": inDatabase ? x.key.alias :
                     (x.publicKey !== undefined ? x.publicKey : x.keyId),
@@ -41,7 +40,6 @@ GUI.verify = async function (sdsTool, data, showJsonResult) {
                 "keyId": x.key?.keyId,
                 "noName": typeof x.keyId !== "string" && typeof x.publicKey !== "string",
                 "illegalAlgorithm": x.illegalAlgorithm,
-                "illegalDigestMethod": x.illegalDigestMethod,
                 "isYou": inDatabase && KeyDatabase.isKeyPair(sdsTool.keyDatabase.getKeyById(x.key.keyId))
             }
         })
@@ -83,7 +81,13 @@ GUI.verify = async function (sdsTool, data, showJsonResult) {
             //verify plain text
             const res = await sdsTool.verifyPlainText(data)
 
-            if(showJsonResult === true) $("#verifyData")[0].value = JSON.stringify(res, undefined, 2)
+            if(showJsonResult === true) {
+                $("#verifyData")[0].value = JSON.stringify(res, undefined, 2)
+            } else {
+                if(Settings.getBoolSetting("settingsNormalizeSignedPlainText")) {
+                    $("#verifyData")[0].value = SDSTool.jsonSrToSignedPlaintext(res)
+                }
+            }
             GUI.verifyOutputTable(generateTable(res.orderedSignatures.reverse()))
         } catch(e) {
             if(e instanceof InvalidPlainTextError) {
@@ -100,7 +104,7 @@ GUI.verify = async function (sdsTool, data, showJsonResult) {
 }
 
 GUI.verifyOutputTable = function (rows) {
-    const rmnl = x => x.replaceAll("\n","")
+    const rmnl = x => x.replaceAll("\n", "")
     const abbrv = x => x.length < 44 ? x : x.slice(0, 20) + "…" + x.slice(-20)
 
     GUI.clearOutput("verify")
@@ -109,7 +113,7 @@ GUI.verifyOutputTable = function (rows) {
         if(row.noName) row.name = "N/A"
 
         if(row.foreignPublicKey !== undefined) {
-            table += '<tr class="' + row.class + '"><td><a href="#" title="' + row.name + '" onClick="GUI.addSignerKey(\'' + rmnl(row.foreignPublicKey) + '\');event.preventDefault()">' + abbrv(rmnl(row.name)) + ' ('+ row.algorithm +')</a><br>KeyId: '+ row.keyId +'</td><td>' + row.status + '</td></tr>'
+            table += '<tr class="' + row.class + '"><td><a href="#" title="' + row.name + '" onClick="GUI.addSignerKey(\'' + rmnl(row.foreignPublicKey) + '\');event.preventDefault()">' + abbrv(rmnl(row.name)) + ' (' + row.algorithm + ')</a><br>KeyId: ' + row.keyId + '</td><td>' + row.status + '</td></tr>'
         } else {
             if(row.inDatabase) {
                 const youLabel = row.isYou ? " <i>(you)</i>" : ""

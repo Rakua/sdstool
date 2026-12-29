@@ -3,17 +3,16 @@
     - list of selectable signing keys filtered by accepted algorithms
     - if "requestSignaturesFrom" is present in JSON sr disable selection of signing key
     - show/hide custom rng seed material
-    - show/hide digest method selection
     - show/hide error messages
 */
 
 GUI.initSign = function (sdsTool) {
     /*
         register event listener to update UI parts:
-        order for #signData is important because GUI.signUpdateUI attaches attributes
-        "showDmSelect" and "showRngSeed" to #signButton which are read by 
-        GUI.signCustomRngSeed and GUI.signDigestMethodSelect
-        (first signUpdateUI, then signCustomRngSeed/signDigestMethodSelect)
+        order for #signData is important because GUI.signUpdateUI attaches 
+        the attribute "showRngSeed" to #signButton which is read by 
+        GUI.signCustomRngSeed
+        (first signUpdateUI, then signCustomRngSeed)
     */
 
     $("#signData")[0].addEventListener("change", ev => GUI.autoFormatJson("#signData"))
@@ -25,11 +24,10 @@ GUI.initSign = function (sdsTool) {
             $("#signAdvancedOptions").hide()
         }
     })
-
-    //reset digest method to default (sha256) if choosing dm setting is disabled
-    $("#settingsChooseDigest")[0].addEventListener("change", ev => {
-        if(!Settings.getBoolSetting("settingsChooseDigest")) {
-            $("#signDigestMethod")[0].value = "sha256"
+    $("#signData")[0].addEventListener("keyup", (ev) => {
+        //format data in sign textarea as single line JSON on Alt+Shift+L
+        if(ev.altKey && ev.key == "L") {
+            $("#signData")[0].value = JSON.stringify(JSON.parse($("#signData")[0].value))
         }
     })
 
@@ -46,21 +44,15 @@ GUI.initSign = function (sdsTool) {
     $("#signSigningKey")[0].addEventListener("change", ev => GUI.signCustomRngSeed(sdsTool.keyDatabase))
     $("#signData")[0].addEventListener("change", ev => GUI.signCustomRngSeed(sdsTool.keyDatabase))
 
-    //show/hide digest method selection based on setting, selected signing key and sign data (can influence signing key)
-    $("#settingsChooseDigest")[0].addEventListener("change", ev => GUI.signDigestMethodSelect(sdsTool.keyDatabase))
-    $("#signSigningKey")[0].addEventListener("change", ev => GUI.signDigestMethodSelect(sdsTool.keyDatabase))
-    $("#signData")[0].addEventListener("change", ev => GUI.signDigestMethodSelect(sdsTool.keyDatabase))
-
     //set up sign button action
     $("#signButton")[0].addEventListener("click", async (ev) => {
         const data = $("#signData")[0].value
         const keyId = $("#signSigningKey")[0].value
-        const digestMethod = $("#signDigestMethod")[0].value
         const rngSeedMaterial = $("#signRngSeed")[0].value
         const signWithKeyId = !$("#signData")[0].hasAttribute("requirePublicKey") && Settings.getBoolSetting("settingsSignWithKeyId")
         const signAsPlainText = $("#signAsPlainText")[0].checked
 
-        await GUI.sign(sdsTool, keyId, data, digestMethod, rngSeedMaterial, signWithKeyId, signAsPlainText)
+        await GUI.sign(sdsTool, keyId, data, rngSeedMaterial, signWithKeyId, signAsPlainText)
 
         const req = GUI.getSignRequest()
         if(req?.hostname != null) {
@@ -115,7 +107,7 @@ GUI.initSign = function (sdsTool) {
     GUI.signUpdateUI(sdsTool, "init")
 }
 
-GUI.sign = async function (sdsTool, keyId, data, digestMethod, rngSeedMaterial, signWithKeyId, signAsPlainText) {
+GUI.sign = async function (sdsTool, keyId, data, rngSeedMaterial, signWithKeyId, signAsPlainText) {
     //if user clicks on sign button right after pasting data, fire change event
     if(GUI.signingNotPossible(sdsTool)) return
 
@@ -130,14 +122,13 @@ GUI.sign = async function (sdsTool, keyId, data, digestMethod, rngSeedMaterial, 
     const button = $("#signButton")[0]
     button.disabled = true
     let key = sdsTool.keyDatabase.getKeyById(keyId)
-    digestMethod = digestMethod === "" ? undefined : digestMethod
     rngSeedMaterial = rngSeedMaterial === "" ? undefined : rngSeedMaterial
     const jsr = checkJsr(data)
 
     try {
         if(jsr !== undefined && !signAsPlainText) {
             //valid JSON sign request            
-            const signedJsr = await sdsTool.signJsonSignRequest(key, jsr, signWithKeyId, digestMethod, rngSeedMaterial)
+            const signedJsr = await sdsTool.signJsonSignRequest(key, jsr, signWithKeyId, rngSeedMaterial)
             $("#signData")[0].value = JSON.stringify(signedJsr, undefined, 2)
             GUI.clearOutput("sign")
             if(jsr.requestSignaturesFrom === undefined) {
@@ -156,11 +147,9 @@ GUI.sign = async function (sdsTool, keyId, data, digestMethod, rngSeedMaterial, 
             if(Settings.getBoolSetting("settingsNormalizePlainText")) data = normalizePlainText(data)
             if(Settings.getBoolSetting("settingsAppendNewlinePlainText")) data += "\n"
 
-            let endingPhrase = Settings.getBoolSetting("settingsUseShortEndingPhrase") ? SDSTool.defaultEndingPhrases()[1] : SDSTool.defaultEndingPhrases()[0]
-            if(Settings.getBoolSetting("settingsBreakAfterEndingPhrase")) endingPhrase += "\n"
             const keyIdPrefixLength = Settings.getBoolSetting("settingsKeyIdPrefixPlainText") ? 12 : undefined
             $("#signData")[0].value =
-                await sdsTool.signPlainText(key, data, endingPhrase, signWithKeyId, digestMethod, rngSeedMaterial, keyIdPrefixLength)
+                await sdsTool.signPlainText(key, data, signWithKeyId, rngSeedMaterial, keyIdPrefixLength)
 
             const msg = alias => "Signed plain text with key '" + alias + "'"
             GUI.clearOutput("sign")
@@ -204,7 +193,6 @@ GUI.signUpdateUI = function (sdsTool, event) {
         }
 
         signButton.removeAttribute("requestedKeys")
-        signButton.removeAttribute("showDmSelect")
         signButton.removeAttribute("showRngSeed")
         $("#signSigningKey").parent().show() //show signing key select
         $("label[for='signData'] > .error").hide() //hide all error labels    
@@ -221,24 +209,17 @@ GUI.signUpdateUI = function (sdsTool, event) {
         })()
 
         if(signAsPlainText || jsonObj.err !== undefined) {
-            //accepted algorithms and digest methods for plain text               
+            //accepted algorithms for plain text               
             GUI.signPopulateSigningKey(sdsTool.keyDatabase, req?.acceptedAlgorithms)
-            GUI.signPopulateDigestMethod(req?.acceptedDigestMethods)
         } else {
             //data to sign is valid json string
             try {
                 const jsr = SDSTool.validateJsonSignRequest(jsonObj.res)
                 if(jsr.requestSignaturesFrom !== undefined) {
-                    //ignore acceptedAlgorithms and acceptedDigestMethods if they exist
-                    GUI.signPopulateSigningKey(sdsTool.keyDatabase, undefined, jsr.requestSignaturesFrom)
-                    GUI.signPopulateDigestMethod()
+                    //ignore acceptedAlgorithms if they exist
+                    GUI.signPopulateSigningKey(sdsTool.keyDatabase, undefined, jsr.requestSignaturesFrom)                    
                 } else {
                     GUI.signPopulateSigningKey(sdsTool.keyDatabase, jsr.acceptedAlgorithms)
-                    if(jsr.acceptedDigestMethods !== undefined) {
-                        GUI.signPopulateDigestMethod(jsr.acceptedDigestMethods)
-                    } else {
-                        GUI.signPopulateDigestMethod([SDSTool.defaultDigestMethod()])
-                    }
                 }
             } catch(e) {
                 //invalid json sr
@@ -265,11 +246,8 @@ GUI.signingNotPossible = function (sdsTool) {
     const signAsPlainText = $("#signAsPlainText")[0].checked
     const key = sdsTool.keyDatabase.getKeyById($("#signSigningKey")[0].value)
     const keyType = key === undefined ? "" : AlgorithmNames.algorithmType(key.algorithm)
-    const showDmSelect = $("#signButton")[0].hasAttribute("showDmSelect") //requested from with at least one non-ed key
-
+    
     return key === undefined   //no key to sign exists
-        //no supported digest method is accepted and non-ed key is selected or requestedFrom contains a non-ed key
-        || (!signAsPlainText && $("#signDigestMethod")[0].value === "" && (showDmSelect || keyType !== "ed"))
         //some error message is shown
         || $("label[for='signData'] > .error").toArray().find(x => x.checkVisibility()) !== undefined
 }
@@ -299,15 +277,18 @@ GUI.signPopulateSigningKey = function (keyDatabase, acceptedAlgorithms, requestF
         const requestedKeys = keyDatabase.getKeyPairs().filter(k => requestFrom.includes(k.keyId))
         if(requestedKeys.length === 0) $("#signErrRequestedKeysMissing").show()
 
+        let rka
+        if(requestFrom.length == 1) {
+            rka = requestedKeys[0]?.alias ?? requestFrom[0].slice(0,12)
+        }
+        
         button.innerText = requestFrom.length === 1 ?
-            "Sign with requested key" :
+            "Sign with '"+rka+"'" :
             "Sign with requested keys (" + requestedKeys.length + "/" + requestFrom.length + ")"
 
         button.setAttribute("requestedKeys", JSON.stringify(requestedKeys.map(k => k.keyId)))
         if(requestedKeys.find(k => AlgorithmNames.algorithmType(k.algorithm) === "ec") !== undefined)
             button.setAttribute("showRngSeed", "true") //show rng seed input iff a requested key is of type ec*
-        if(requestedKeys.find(k => AlgorithmNames.algorithmType(k.algorithm) !== "ed"))
-            button.setAttribute("showDmSelect", "true") //show dm select iff a requested key is not of type ed*
 
         return
     }
@@ -338,63 +319,6 @@ GUI.signPopulateSigningKey = function (keyDatabase, acceptedAlgorithms, requestF
             GUI.signSelectKey(legalKeys[0].keyId)
         }
     }
-}
-
-//populate digest method select with legal (= accepted & supported) digest methods & select default one 
-GUI.signPopulateDigestMethod = function (acceptedDigestMethods) {
-    const sel = $("#signDigestMethod")[0]
-    const legalDm = acceptedDigestMethods === undefined ?
-        AlgorithmNames.supportedDigestMethods() :
-        AlgorithmNames.supportedDigestMethods().filter(x =>
-            acceptedDigestMethods.map(AlgorithmNames.canonicalDigestMethodName).includes(x))
-    legalDm.sort()
-
-    //return if options have not changed
-    const lastAcceptedDigestMethods = [...sel.options].map(x => x.value).sort()
-    if(JSON.stringify(lastAcceptedDigestMethods) === JSON.stringify(legalDm)) {
-        return
-    }
-
-    if(legalDm.length === 0) {
-        sel.innerHTML = "<option value=''>No supported digest method is accepted</option>"
-        return
-    }
-
-    const defaultDm = legalDm.includes("sha256") ? "sha256" : legalDm[0]
-    sel.innerHTML = legalDm.map((x) =>
-        x === defaultDm ? "<option selected>" + x + "</option>" : "<option>" + x + "</option>"
-    ).join(" ")
-}
-
-//show/hide digest method select based on selected key & setting
-GUI.signDigestMethodSelect = function (keyDatabase) {
-    if(!Settings.getBoolSetting("settingsChooseDigest")) {
-        //disabled in settings => hide
-        $("#signDigestMethod").parent().hide()
-        return
-    }
-
-    //a requested key supports digest method selection => show
-    if($("#signButton")[0].hasAttribute("showDmSelect")) {
-        $("#signDigestMethod").parent().show()
-        return
-    }
-
-    //no key selected => hide
-    const keyId = $("#signSigningKey")[0].value
-    if(keyId === "") {
-        $("#signDigestMethod").parent().hide()
-        return
-    }
-
-    //show/hide based on key type (only ec* & rsa*-keys)
-    const alg = keyDatabase.getKeyById(keyId).algorithm
-    if(AlgorithmNames.algorithmType(alg) !== "ed") {
-        $("#signDigestMethod").parent().show()
-    } else {
-        $("#signDigestMethod").parent().hide()
-    }
-
 }
 
 //show/hide custom RNG seed material based on selected key & setting

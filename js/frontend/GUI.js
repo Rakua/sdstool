@@ -229,7 +229,7 @@ class GUI {
                     //forward sign request and send response back to opener, then close this window
                     GUI.blockingInfo(`Forwarding sign request from '${req.origin}' to '${ru}'. Please do not close this window.`)
 
-                    const optionKeys = ["acceptedAlgorithms", "acceptedDigestMethods", "requirePublicKey", "requestSignaturesFrom", "contextId"]
+                    const optionKeys = ["acceptedAlgorithms", "requirePublicKey", "requestSignaturesFrom", "contextId"]
                     const options = {}
                     optionKeys.forEach(k => { options[k] = req[k] })                    
                     const rootOrigin = SDSTSignRequest.rootOrigin(req)
@@ -269,11 +269,6 @@ class GUI {
         if(req.acceptedAlgorithms !== undefined) {
             req.acceptedAlgorithms = AlgorithmNames.acceptedAlgorithms(req.acceptedAlgorithms)
             GUI.printOutputInfo("sign", "Accepted algorithm(s): " + req.acceptedAlgorithms.join(", "))
-        }
-
-        if(req.acceptedDigestMethods !== undefined) {
-            req.acceptedDigestMethods = AlgorithmNames.acceptedDigestMethods(req.acceptedDigestMethods)
-            GUI.printOutputInfo("sign", "Accepted digest method(s): " + req.acceptedDigestMethods.join(", "))
         }
 
         //hostname = null => no callback

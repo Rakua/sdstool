@@ -34,8 +34,7 @@
                 "contextId": document.getElementById("contextId").value,
                 "callback": getCallbackUrl(), //url that is called when "Sign & send" is clicked in SDSTool                
                 "acceptedAlgorithms": acceptedAlgs, //optional, can be used to specify accepted algs for plain text
-                "acceptedDigestMethods": acceptedDms, //optional, can be used to specify accepted dms for plain text
-                "requirePublicKey": requirePublicKey, //optional, can be used to require signing plain text with public key             
+                "requirePublicKey": requirePublicKey, //optional, can be used to require signing plain text with public key
             }            
             const requestUrl = SDSTSignRequestViaFragmentId(data, options, sdstUrl)
             window.open(requestUrl, "_self")

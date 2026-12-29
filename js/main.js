@@ -1,4 +1,4 @@
-const sdstVersion = "1.0.2" //2026-05-08
+const sdstVersion = "1.0.3"
 
 redirect() //redirect sign/verify requests to user's self-hosted instance of SDSTool 
 

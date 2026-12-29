@@ -53,7 +53,7 @@ The KeyId of a key pair is the SHA-256 hash of the base64-encoded bytes between 
 
 ### Plain text signature
 
-In this format the signed text and the signature information are separated by an ending phrase. The ending phrase can be either `-----SIGNATURE-----` or `---SIG---` and it must occur in its own line. The last newline character (`\n`) before the ending phrase is *not* part of the signed text. If multiple lines qualify as ending phrase then the last one is assumed to be the one separating the signed text from the signature information.
+In this format the signed text and the signature information are separated by the ending phrase `-----SIGNATURE-----`, which must occur in its own line and may have leading and trailing whitespaces. The last newline character (`\n`) before the ending phrase is *not* part of the signed text. If multiple lines qualify as ending phrase then the last one is assumed to be the one separating the signed text from the signature information.
 
 The signature information consists of the following parts:
 

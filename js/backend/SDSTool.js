@@ -123,15 +123,14 @@ class SDSTool {
 
     /* sign */
 
-    async sign(key, inputBytes, digestMethod, randomString) {
+    async sign(key, inputBytes, randomString) {
         if(this.wasmWrapper.isBusy()) throw new WasmBusyError()
         if(inputBytes.length == 0) throw new EmptyDataSignError()
 
         this.wasmWrapper.writeFile("input.dat", castToUint8Array(inputBytes))
         this.wasmWrapper.writeFile("private.pem", castToUint8Array(key.privateKey))
 
-        let dm = digestMethod === undefined ? SDSTool.defaultDigestMethod() : AlgorithmNames.canonicalDigestMethodName(digestMethod)
-        if(dm === undefined) throw new UnknownDigestMethodError(digestMethod)
+        const dm = SDSTool.defaultDigestMethod()
 
         switch(AlgorithmNames.algorithmType(key.algorithm)) {
             case 'rsa':
@@ -154,28 +153,20 @@ class SDSTool {
         return res
     }
 
-    async signPlainText(key, inputText, endingPhrase, signWithKeyId, digestMethod, randomString, keyIdPrefixLength) {
-        if(endingPhrase === undefined) endingPhrase = SDSTool.defaultEndingPhrases()[0]
-
+    async signPlainText(key, inputText, signWithKeyId, randomString, keyIdPrefixLength) {
+        const endingPhrase = SDSTool.defaultEndingPhrase()
         const lineBreakAfter64 = (x) => insertAfterEveryNChars(x, "\n", 64)
-        const sigBytes = await this.sign(key, stringToUtf8Bytes(inputText), digestMethod, randomString)
+        const sigBytes = await this.sign(key, stringToUtf8Bytes(inputText), randomString)
         const sig = lineBreakAfter64(base64FromBytes(sigBytes))
         const sigName = signWithKeyId ?
             (keyIdPrefixLength === undefined ? key.keyId : key.keyId.slice(0, keyIdPrefixLength)) :
             lineBreakAfter64(SDSTool.publicKeyPemToRaw(key.publicKey))
-        const sigDm =
-            AlgorithmNames.algorithmType(key.algorithm) !== "ed" && digestMethod !== SDSTool.defaultDigestMethod() ?
-                "\n\n" + digestMethod : ""
-        return inputText + "\n" + endingPhrase + "\n" + sig + "\n\n" + sigName + sigDm
+        return inputText + "\n" + endingPhrase + "\n" + sig + "\n\n" + sigName
     }
 
     //jsr = SDSTool.jsonSignRequest(JSON.parse(userInput))
-    async signJsonSignRequest(key, jsr, signWithKeyId, digestMethod, randomString) {
+    async signJsonSignRequest(key, jsr, signWithKeyId, randomString) {
         const alg = key !== undefined ? AlgorithmNames.canonicalAlgorithmName(key.algorithm) : undefined
-        const dm = digestMethod === undefined ? SDSTool.defaultDigestMethod() : AlgorithmNames.canonicalDigestMethodName(digestMethod)
-        const acceptedDms = isTypedArray("string", jsr.acceptedDigestMethods) ?
-            jsr.acceptedDigestMethods.map(AlgorithmNames.canonicalDigestMethodName).filter(x => x !== undefined) :
-            [SDSTool.defaultDigestMethod()] //only accept sha256 if no accepted digest methods were specified
 
         if(isTypedArray("string", jsr.requestSignaturesFrom)) {
             //auto select keys for which signature is requested (ignore key parameter)
@@ -184,38 +175,27 @@ class SDSTool {
                 const autoKey = this.keyDatabase.getKeyById(kid)
                 if(autoKey !== undefined) {
                     found = true
-                    if(!acceptedDms.includes(dm) && AlgorithmNames.algorithmType(autoKey.algorithm) !== "ed")
-                        throw new JsonSrSignError(jsr, "Selected digest method '" + dm + "' not accepted for this JSON sign request")
-                    jsr = await this.signJsonSignRequest_sign(autoKey, jsr, signWithKeyId, digestMethod, randomString)
+                    jsr = await this.signJsonSignRequest_sign(autoKey, jsr, signWithKeyId, randomString)
                 }
             }
             if(!found) throw new JsonSrSignError(jsr, "No key found from which a signature is requested")
 
             return jsr
         } else {
-            //check dm (only if neither field acceptAllDigestMethods is present nor select key is of type ed*)
-            if(jsr.acceptAllDigestMethods !== true && AlgorithmNames.algorithmType(key.algorithm) !== "ed") {
-                if(!acceptedDms.includes(dm))
-                    throw new JsonSrSignError(jsr, "Selected digest method '" + dm + "' not accepted for this JSON sign request")
-            }
-
             //check that algorithm is accepted
             const acceptedAlgorithms = jsr.acceptedAlgorithms.map(AlgorithmNames.canonicalAlgorithmName).filter(x => x !== undefined)
             if(!acceptedAlgorithms.includes(alg))
                 throw new JsonSrSignError(jsr, "Selected algorithm '" + alg + "' not accepted for this JSON sign request")
 
-            return await this.signJsonSignRequest_sign(key, jsr, signWithKeyId, digestMethod, randomString)
+            return await this.signJsonSignRequest_sign(key, jsr, signWithKeyId, randomString)
         }
     }
 
-    //helper function that returns signed jsr (does not check accepted algorithms & digest method)
-    async signJsonSignRequest_sign(key, jsr, signWithKeyId, digestMethod, randomString) {
-        const dm = digestMethod === undefined ?
-            SDSTool.defaultDigestMethod() : AlgorithmNames.canonicalDigestMethodName(digestMethod)
-
+    //helper function that returns signed jsr (does not check accepted algorithms)
+    async signJsonSignRequest_sign(key, jsr, signWithKeyId, randomString) {
         const inputBytes = typeof jsr.data === "string" ?
             stringToUtf8Bytes(jsr.data) : stringToUtf8Bytes(canonicalJsonStringify(jsr.data))
-        const sig = base64FromBytes(await this.sign(key, inputBytes, digestMethod, randomString))
+        const sig = base64FromBytes(await this.sign(key, inputBytes, randomString))
 
         if(Array.isArray(jsr.signatures)) {
             //remove previous signatures from same key            
@@ -233,11 +213,6 @@ class SDSTool {
         } else {
             sigObj.publicKey = SDSTool.publicKeyPemToRaw(key.publicKey)
         }
-        if(AlgorithmNames.algorithmType(key.algorithm) !== "ed" && dm !== SDSTool.defaultDigestMethod()) {
-            //add digest method since algorithm allows digest method selection (non-ed) and
-            //dm is not the default digest method (sha256)
-            sigObj.digestMethod = dm
-        }
         jsr.signatures.push(sigObj)
 
         return jsr
@@ -246,7 +221,7 @@ class SDSTool {
 
     /* verify */
 
-    async verify(key, inputBytes, signatureBytes, digestMethod) {
+    async verify(key, inputBytes, signatureBytes) {
         if(this.wasmWrapper.isBusy()) throw new WasmBusyError()
 
         const opensslValidSignatureMagicStrings = ["Verified OK\n", "Signature Verified Successfully\n"]
@@ -255,17 +230,15 @@ class SDSTool {
         this.wasmWrapper.writeFile("signature.dat", castToUint8Array(signatureBytes))
         this.wasmWrapper.writeFile("public.pem", castToUint8Array(key.publicKey))
 
-        let dm = digestMethod === undefined ? SDSTool.defaultDigestMethod() : AlgorithmNames.normalizeAlgorithmName(digestMethod)
+        const dm = SDSTool.defaultDigestMethod()
 
         switch(AlgorithmNames.algorithmType(key.algorithm)) {
             case 'rsa':
             case 'ec':
-                if(dm === undefined) throw new UnknownDigestMethodError(dm)
                 const cmdDgst = "openssl dgst -$1 -verify public.pem -out result.txt -signature signature.dat input.dat"
                 await this.wasmWrapper.run(cmdDgst.replace("$1", dm))
                 break
             case 'ed':
-                //if(digestMethod !== undefined) throw new NoDigestExpectedForEdDSAError(digestMethod) //ignore
                 const cmdPkeyutl = "openssl pkeyutl -verify -pubin -inkey public.pem -rawin -in input.dat -sigfile signature.dat -out result.txt"
                 await this.wasmWrapper.run(cmdPkeyutl)
                 break
@@ -295,25 +268,15 @@ class SDSTool {
             delete x.valid
             delete x.key
             delete x.illegalAlgorithm
-            delete x.illegalDigestMethod
 
             try {
                 const key = await this.deriveKeyFromKeyIdOrPublicKey(x, verifyKeyId)
                 const alg = AlgorithmNames.canonicalAlgorithmName(key.algorithm)
 
                 //remove private key since x might be shown to user (Show result as JSON)
-                const keyCopy = JSON.parse(JSON.stringify(key))
+                const keyCopy = structuredClone(key)
                 delete keyCopy.privateKey
                 x.key = keyCopy
-
-                const dm = x.digestMethod === undefined ?
-                    SDSTool.defaultDigestMethod() :
-                    AlgorithmNames.canonicalDigestMethodName(x.digestMethod)
-                //if algorithm type is "ed", ignore digest method
-                if(dm === undefined && AlgorithmNames.algorithmType(alg) != "ed") {
-                    x.failedToVerify = "unknown digest method"
-                    continue
-                }
 
                 if(x.signature === undefined) {
                     x.failedToVerify = "missing signature"
@@ -329,23 +292,13 @@ class SDSTool {
                     continue
                 }
 
-                x.valid = await this.verify(key, inputBytes, sigBytes, dm)
+                x.valid = await this.verify(key, inputBytes, sigBytes)
 
                 //check if signer used accepted algorithm
                 if(jsr.acceptedAlgorithms !== undefined) {
 
                     if(!jsr.acceptedAlgorithms.map(AlgorithmNames.canonicalAlgorithmName).filter(x => x !== undefined).includes(alg)) {
                         x.illegalAlgorithm = true
-                    }
-                }
-
-                //check if signer uses accepted digest method
-                if(jsr.acceptAllDigestMethods !== true && AlgorithmNames.algorithmType(alg) !== "ed") {
-                    const acceptedDMs = Array.isArray(jsr.acceptedDigestMethods) ?
-                        jsr.acceptedDigestMethods.map(AlgorithmNames.canonicalDigestMethodName) :
-                        [SDSTool.defaultDigestMethod()]
-                    if(!acceptedDMs.includes(dm)) {
-                        x.illegalDigestMethod = true
                     }
                 }
             } catch(e) {
@@ -379,7 +332,7 @@ class SDSTool {
         if(validateForVerify !== true && obj.acceptedAlgorithms === undefined && obj.requestSignaturesFrom === undefined)
             throw new InvalidJsonSrError(obj, "neither acceptedAlgorithms nor requestSignaturesFrom present")
 
-        for(const x of ["requestSignaturesFrom", "acceptedAlgorithms", "acceptedDigestMethods"]) {
+        for(const x of ["requestSignaturesFrom", "acceptedAlgorithms"]) {
             if(obj[x] !== undefined) {
                 if(!isTypedArray("string", obj[x])) throw new InvalidJsonSrError(obj, x + " is not an array of strings")
             }
@@ -397,8 +350,8 @@ class SDSTool {
     }
 
     //verifies every signatures from bottom to top
-    async verifyPlainText(text, endingPhrases) {
-        let jsr1 = SDSTool.plainTextToJsonSignRequest(text, endingPhrases)
+    async verifyPlainText(text) {
+        let jsr1 = SDSTool.plainTextToJsonSignRequest(text)
         jsr1 = await this.verifyJsonSignRequest(jsr1) //check bottom-most signature
         //contains all signatures ordered from bottom-most to top-most
         jsr1.orderedSignatures = [jsr1.signatures[0]]
@@ -418,21 +371,21 @@ class SDSTool {
     }
 
     //checks if text contains ending phrase and signature+name and converts it to JSON sr
-    static plainTextToJsonSignRequest(text, endingPhrases) {
-        if(endingPhrases === undefined) endingPhrases = SDSTool.defaultEndingPhrases()
+    static plainTextToJsonSignRequest(text) {
+        const endingPhrase = SDSTool.defaultEndingPhrase().trim()
         const tr = x => x.trim()
         const rnl = x => x.replaceAll("\n", "")
 
-        let res = { "data": undefined, signatures: [], "acceptAllDigestMethods": true }
+        let res = { "data": undefined, signatures: [] }
         const lines = text.split("\n")
-        const splitAt = lines.findLastIndex(x => endingPhrases.map(tr).includes(tr(x)))
+        const splitAt = lines.findLastIndex(x => endingPhrase == tr(x))
         if(splitAt === -1) throw new InvalidPlainTextError(text, "no ending phrase")
         const data = lines.slice(0, splitAt).join("\n")
         res.data = data
 
         const sig = lines.slice(splitAt + 1).map(tr).join("\n").split("\n\n").map(tr).filter(x => x !== "").map(rnl)
         if(sig.length < 2) throw new InvalidPlainTextError(text, "no name")
-        let sigObj = { "signature": sig[0], "keyId": undefined, "publicKey": undefined, "digestMethod": undefined }
+        let sigObj = { "signature": sig[0], "keyId": undefined, "publicKey": undefined }
         if(sig[1].length === 43) {
             sigObj.keyId = sig[1]
         } else if(sig[1].length >= 12 && sig[1].length <= 14) {
@@ -440,9 +393,6 @@ class SDSTool {
             sigObj.keyId = sig[1]
         } else {
             sigObj.publicKey = rnl(sig[1])
-        }
-        if(sig.length > 2) {
-            sigObj.digestMethod = sig[2]
         }
 
         res.signatures = [sigObj]
@@ -452,6 +402,10 @@ class SDSTool {
     //obj has field keyId or publicKey; returns key or throws error
     async deriveKeyFromKeyIdOrPublicKey(obj, verifyKeyId) {
         if(obj.publicKey !== undefined) {
+            if(base64ToBytes(obj.publicKey) === undefined) {
+                throw new DeriveKeyError(obj, "public key is not in base64")
+            }
+
             const pubKey = SDSTool.normalizePublicKey(obj.publicKey)
             const key1 = this.keyDatabase.getKeyByPublicKey(pubKey)
             if(key1 !== undefined) return key1 //key found in datbase
@@ -464,10 +418,10 @@ class SDSTool {
             }
             if(key.algorithm === undefined) throw new DeriveKeyError(obj, "invalid public key")
             if(verifyKeyId) {
-                if(obj.keyId !== undefined && obj.keyId !== key.keyId) 
+                if(obj.keyId !== undefined && obj.keyId !== key.keyId)
                     throw new DeriveKeyError(obj, "public key does not match keyId")
             }
-            
+
             return key
         } else if(obj.keyId !== undefined) {
             if(obj.keyId.length === 43) {
@@ -484,6 +438,18 @@ class SDSTool {
         } else {
             throw new DeriveKeyError(obj, "no keyId or publicKey")
         }
+    }
+
+    //only the first signature in jsr.signatures is used when converting the signed JSON SR to signed plain text
+    static jsonSrToSignedPlaintext(jsr) {
+        const lineBreakAfter64 = x => insertAfterEveryNChars(x, "\n", 64)
+        return [
+            jsr.data,
+            SDSTool.defaultEndingPhrase(),
+            lineBreakAfter64(jsr.signatures[0]["signature"]),
+            "",
+            lineBreakAfter64(jsr.signatures[0]["publicKey"])
+        ].join("\n")
     }
 
 
@@ -623,8 +589,8 @@ class SDSTool {
         return "sha256"
     }
 
-    static defaultEndingPhrases() {
-        return ["-----SIGNATURE-----", "---SIG---"]
+    static defaultEndingPhrase() {
+        return "-----SIGNATURE-----"
     }
 
     //sha256 hash of the DER bytes of the public key in url-safe base64
@@ -675,14 +641,6 @@ class UnknownAlgorithmError extends Error {
     }
 }
 
-class UnknownDigestMethodError extends Error {
-    constructor(digestMethod) {
-        super("Digest method " + digestMethod + " unknown")
-        this.name = 'UnknownDigestMethodError'
-        this.digestMethod = digestMethod
-    }
-}
-
 class EmptyDataSignError extends Error {
     constructor() {
         super("Cannot sign empty string")
@@ -692,7 +650,7 @@ class EmptyDataSignError extends Error {
 
 class SignFailedError extends Error {
     constructor() {
-        super("Failed to sign data, see console for more info. Maybe an invalid digest method?")
+        super("Failed to sign data, see console for more info.")
         this.name = 'SignFailedError'
     }
 }
